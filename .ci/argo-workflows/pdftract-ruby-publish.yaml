@@ -24,13 +24,13 @@
 #
 # Bead: pdftract-45vo7
 # Plan section: SDK Architecture / Per-SDK Release Channels, line 3575 (Ruby v1.1+)
-# ADR-009: Argo Workflows on iad-ci only
+# ADR-009: Argo Workflows on the ardenone-cluster ci lane
 #
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-ruby-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-ruby-publish
     app.kubernetes.io/component: ci
@@ -44,7 +44,7 @@ spec:
   # Basis: sum of per-step deadlines x attempts = 3120s, +50% headroom.
   activeDeadlineSeconds: 7200
   entrypoint: publish-ruby-sdk
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion

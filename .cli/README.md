@@ -1,6 +1,7 @@
 # NEEDLE Per-Bead Verify Wrapper
 
-This directory contains the NEEDLE per-bead verification wrapper that integrates NEEDLE workers with the `rust-verify` Argo WorkflowTemplate on iad-ci.
+This directory contains the NEEDLE per-bead verification wrapper that submits
+`rust-verify` through the ardenone-cluster `ci` lane.
 
 ## Overview
 
@@ -33,7 +34,10 @@ Bash script that handles the complete verification workflow.
 ```
 
 **Environment Variables:**
-- `KUBECONFIG`: Path to kubectl config (default: `~/.kube/iad-ci.kubeconfig`)
+- `CI_RUN_URL`: `/ci-run` webhook (default: `https://webhooks-ardenone-cluster.ardenone.com/ci-run`)
+- `CI_RUN_TOKEN_FILE`: bearer-token file for the webhook
+- `CI_RUN_KUBE_SERVER`: read-only Kubernetes proxy (default: `http://traefik-ardenone-cluster:8001`)
+- `CI_RUN_NAMESPACE`: workflow namespace (default: `ci`)
 - `DRY_RUN`: Set to `true` to skip workflow submission (for testing)
 
 **Exit Codes:**
@@ -95,19 +99,11 @@ Examples:
 
 ### WorkflowTemplate
 
-The wrapper submits workflows using the `rust-verify` WorkflowTemplate from `declarative-config`:
+The wrapper submits a JSON request to the shared `/ci-run` Sensor. The Sensor
+creates a workflow from the `rust-verify` WorkflowTemplate in namespace `ci`:
 
-```yaml
-workflowTemplateRef:
-  name: rust-verify
-arguments:
-  parameters:
-    - name: repo
-      value: "https://git.ardenone.com/jedarden/pdftract.git"
-    - name: revision
-      value: "refs/heads/wip/claude-code-glm-4.7/bf-4st8y"
-    - name: test-args
-      value: "-p pdftract-core --lib"
+```json
+{"template":"rust-verify","run-id":"nv-bf-4st8y-worker-1234","repo":"https://git.ardenone.com/jedarden/pdftract.git","revision":"refs/heads/wip/claude-code-glm-4.7/bf-4st8y","test-args":"-p pdftract-core --lib"}
 ```
 
 ### Workflow Execution
@@ -136,18 +132,18 @@ sequenceDiagram
     participant Agent
     participant Wrapper
     participant Git
-    participant Argo
+    participant CI as ci lane
     participant K8s
 
     Agent->>Wrapper: verify_and_gate(bead, worker, repo)
     Wrapper->>Git: Commit worktree changes
     Wrapper->>Git: Create wip/<worker>/<bead> branch
     Wrapper->>Git: Push to forgejo origin
-    Wrapper->>Argo: Submit rust-verify workflow
-    Argo->>K8s: Create workflow pod
+    Wrapper->>CI: POST /ci-run
+    CI->>K8s: Create workflow pod in namespace ci
     loop Poll every 10s
-        Wrapper->>Argo: Get workflow status
-        Argo-->>Wrapper: Pending/Running/Succeeded/Failed
+        Wrapper->>CI: Get workflow status through proxy
+        CI-->>Wrapper: Pending/Running/Succeeded/Failed
     end
     Wrapper->>Wrapper: Parse result parameter
     Wrapper-->>Agent: Return exit code + logs
@@ -246,8 +242,8 @@ python3 needle_verify.py bf-4st8y claude-code-glm-4.7 /home/coding/pdftract
 
 **Solution**: Ensure the `rust-verify` WorkflowTemplate exists in `declarative-config`:
 ```bash
-kubectl --kubeconfig=~/.kube/iad-ci.kubeconfig \
-  get workflowtemplate rust-verify -n argo-workflows
+kubectl --kubeconfig=/dev/null --server=http://traefik-ardenone-cluster:8001 \
+  --request-timeout=20s get workflowtemplate rust-verify -n ci
 ```
 
 ### Permission Denied
@@ -256,7 +252,8 @@ kubectl --kubeconfig=~/.kube/iad-ci.kubeconfig \
 
 **Solution**: Check kubeconfig credentials:
 ```bash
-kubectl --kubeconfig=~/.kube/iad-ci.kubeconfig get nodes
+kubectl --kubeconfig=/dev/null --server=http://traefik-ardenone-cluster:8001 \
+  --request-timeout=20s get workflows -n ci
 ```
 
 ### Branch Push Fails
@@ -273,8 +270,8 @@ kubectl --kubeconfig=~/.kube/iad-ci.kubeconfig get nodes
 **Error**: `Workflow did not complete within 1800s`
 
 **Solution**:
-1. Check workflow logs: `kubectl logs -n argo-workflows <pod-name>`
-2. Check workflow status: `kubectl get workflow <workflow-name> -n argo-workflows -o yaml`
+1. Check workflow logs through the read-only proxy: `kubectl --kubeconfig=/dev/null --server=http://traefik-ardenone-cluster:8001 logs -n ci <pod-name>`
+2. Check workflow status: `kubectl --kubeconfig=/dev/null --server=http://traefik-ardenone-cluster:8001 get workflow <workflow-name> -n ci -o yaml`
 3. Increase timeout in wrapper script if needed
 
 ## Architecture
@@ -298,10 +295,17 @@ kubectl --kubeconfig=~/.kube/iad-ci.kubeconfig get nodes
 
 ## References
 
-- **rust-verify WorkflowTemplate**: `~/declarative-config/k8s/iad-ci/argo-workflows/rust-verify-workflowtemplate.yml`
+- **rust-verify WorkflowTemplate**: `~/declarative-config/k8s/ardenone-cluster/ci/argo-ci-templates-rust-verify.yaml`
 - **pdftract-ci Workflow**: `.ci/argo-workflows/pdftract-ci.yaml`
 - **Argo Workflows Documentation**: https://argoproj.github.io/argo-workflows/
 - **NEEDLE Worker Docs**: `/home/coding/pdftract/.marathon/instruction.md`
+
+## Historical signature verification only
+
+Pre-cutover release artifacts remain verifiable with the retired issuer
+`https://iad-ci-oidc.ardenone.com` and its matching certificate identity. The
+issuer is documented here only for historical verification; current signing
+uses the ardenone-cluster ci issuer documented in `.ci/README.md`.
 
 ## License
 

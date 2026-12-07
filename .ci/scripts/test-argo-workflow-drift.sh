@@ -12,10 +12,10 @@ WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pdftract-argo-drift-test.XXXXXX")
 trap 'rm -rf "$WORK_DIR"' EXIT HUP INT TERM
 
 DEPLOYED_REPO="$WORK_DIR/declarative-config"
-DEPLOYED_FILE="$DEPLOYED_REPO/k8s/iad-ci/argo-workflows/pdftract-ci.yaml"
-FUZZ_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/iad-ci/argo-workflows/pdftract-nightly-fuzz.yaml"
-SUPPLY_CHAIN_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/iad-ci/argo-workflows/pdftract-nightly-supply-chain.yaml"
-EVIDENCE_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/iad-ci/argo-workflows/pdftract-nightly-evidence-configmap.yaml"
+DEPLOYED_FILE="$DEPLOYED_REPO/k8s/ardenone-cluster/ci/pdftract-ci.yaml"
+FUZZ_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/ardenone-cluster/ci/pdftract-nightly-fuzz.yaml"
+SUPPLY_CHAIN_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/ardenone-cluster/ci/pdftract-nightly-supply-chain.yaml"
+EVIDENCE_DEPLOYED_FILE="$DEPLOYED_REPO/k8s/ardenone-cluster/ci/pdftract-nightly-evidence-configmap.yaml"
 mkdir -p "$(dirname -- "$DEPLOYED_FILE")"
 cp "$SOURCE" "$DEPLOYED_FILE"
 cp "$FUZZ_SOURCE" "$FUZZ_DEPLOYED_FILE"

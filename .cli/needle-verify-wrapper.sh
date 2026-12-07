@@ -1,36 +1,28 @@
 #!/bin/bash
-# NEEDLE per-bead verify wrapper
-# Pushes worker worktree to wip/<worker>/<bead> branch, submits rust-verify workflow,
-# polls to completion, and returns exit code + logs to the agent.
+# NEEDLE per-bead verify wrapper for the ardenone-cluster ci lane.
+# Pushes worker worktree to wip/<worker>/<bead>, submits rust-verify through
+# the lane's /ci-run webhook, polls through its read-only Kubernetes proxy,
+# and returns the workflow result to the agent.
 #
 # Usage: needle-verify-wrapper.sh <bead-id> <worker-name> <repo-path> [test-args]
 #
 # Environment variables:
-# - KUBECONFIG: Path to kubectl config (defaults to ~/.kube/iad-ci.kubeconfig)
+# - CI_RUN_URL: /ci-run webhook (default: webhooks-ardenone-cluster)
+# - CI_RUN_TOKEN_FILE: webhook bearer-token file
+# - CI_RUN_KUBE_SERVER: read-only Kubernetes proxy
 # - DRY_RUN: Set to "true" to skip workflow submission (for testing)
 
 set -euo pipefail
 
-# Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Function to log messages
-log() {
-    echo -e "${GREEN}[$(date +'%Y-%m-%d %H:%M:%S')]${NC} $*"
-}
+log() { echo -e "${GREEN}[$(date +'%Y-%m-%d %H:%M:%S')]${NC} $*"; }
+error() { echo -e "${RED}[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $*${NC}" >&2; }
+warn() { echo -e "${YELLOW}[$(date +'%Y-%m-%d %H:%M:%S')] WARN: $*${NC}" >&2; }
 
-error() {
-    echo -e "${RED}[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $*${NC}" >&2
-}
-
-warn() {
-    echo -e "${YELLOW}[$(date +'%Y-%m-%d %H:%M:%S')] WARN: $*${NC}" >&2
-}
-
-# Check required arguments
 if [ $# -lt 3 ]; then
     error "Usage: $0 <bead-id> <worker-name> <repo-path> [test-args]"
     exit 1
@@ -41,62 +33,47 @@ WORKER_NAME="$2"
 REPO_PATH="$3"
 TEST_ARGS="${4:-}"
 
-# Validate inputs
-if [ -z "$BEAD_ID" ]; then
-    error "bead-id cannot be empty"
-    exit 1
-fi
+[ -n "$BEAD_ID" ] || { error "bead-id cannot be empty"; exit 1; }
+[ -n "$WORKER_NAME" ] || { error "worker-name cannot be empty"; exit 1; }
+[ -d "$REPO_PATH" ] || { error "repo-path does not exist: $REPO_PATH"; exit 1; }
 
-if [ -z "$WORKER_NAME" ]; then
-    error "worker-name cannot be empty"
-    exit 1
-fi
+CI_RUN_URL="${CI_RUN_URL:-https://webhooks-ardenone-cluster.ardenone.com/ci-run}"
+CI_RUN_NAMESPACE="${CI_RUN_NAMESPACE:-ci}"
+CI_RUN_KUBE_SERVER="${CI_RUN_KUBE_SERVER:-http://traefik-ardenone-cluster:8001}"
+CI_RUN_TOKEN_FILE="${CI_RUN_TOKEN_FILE:-$HOME/.config/ci-run/webhook-token}"
 
-if [ ! -d "$REPO_PATH" ]; then
-    error "repo-path does not exist: $REPO_PATH"
-    exit 1
-fi
+kubectl_ci() {
+    kubectl --kubeconfig=/dev/null --server="$CI_RUN_KUBE_SERVER" \
+        --request-timeout=20s "$@"
+}
 
-# Set kubeconfig
-KUBECONFIG="${KUBECONFIG:-$HOME/.kube/iad-ci.kubeconfig}"
-if [ ! -f "$KUBECONFIG" ]; then
-    error "kubeconfig not found: $KUBECONFIG"
-    exit 1
-fi
-
-# Branch naming: wip/<worker>/<bead>
 BRANCH_NAME="wip/$WORKER_NAME/$BEAD_ID"
-WORKFLOW_NAME="rust-verify-$BEAD_ID-${WORKER_NAME}-$(date +%s)"
+RUN_ID=$(printf 'nv-%s-%s-%s' "$BEAD_ID" "$WORKER_NAME" "$(date +%s)" \
+    | tr '[:upper:]' '[:lower:]' \
+    | tr -c '[:alnum:]-' '-' \
+    | sed 's/^-*//;s/-*$//' \
+    | cut -c1-32)
+RUN_ID="${RUN_ID:-nv-run}"
+WORKFLOW_NAME="ci-run-$RUN_ID"
 
 log "Starting verification for bead $BEAD_ID (worker: $WORKER_NAME)"
 log "Repo: $REPO_PATH"
 log "Branch: $BRANCH_NAME"
+log "Lane: $CI_RUN_NAMESPACE via $CI_RUN_KUBE_SERVER"
 
-# Change to repo directory
 cd "$REPO_PATH"
+git rev-parse --git-dir > /dev/null 2>&1 || { error "Not a git repository: $REPO_PATH"; exit 1; }
 
-# Check if we're in a git repo
-if ! git rev-parse --git-dir > /dev/null 2>&1; then
-    error "Not a git repository: $REPO_PATH"
-    exit 1
-fi
-
-# Get current commit
 CURRENT_COMMIT=$(git rev-parse HEAD)
 log "Current commit: $CURRENT_COMMIT"
 
-# Check if there are any uncommitted changes
 if ! git diff-index --quiet HEAD --; then
     log "Uncommitted changes detected, creating commit"
-
-    # Check if git config has user.email and user.name
     if ! git config user.email > /dev/null 2>&1; then
         warn "git user.email not set, configuring temporary identity"
         git config user.email "needle@worker.local"
         git config user.name "NEEDLE Worker"
     fi
-
-    # Create commit with bead ID in message
     git add -A
     git commit -m "NEEDLE verify: $BEAD_ID
 
@@ -106,13 +83,8 @@ Test args: $TEST_ARGS
 
 Auto-generated commit for rust-verify workflow.
 "
-    COMMIT_CREATED=true
-else
-    log "No uncommitted changes, using existing commit"
-    COMMIT_CREATED=false
 fi
 
-# Create or checkout the wip branch
 if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
     log "Branch $BRANCH_NAME already exists, updating it"
     git checkout "$BRANCH_NAME"
@@ -122,155 +94,105 @@ else
     git checkout -b "$BRANCH_NAME"
 fi
 
-# Push to forgejo origin (not github mirror)
 log "Pushing branch to forgejo origin"
 if git push origin "$BRANCH_NAME" 2>&1; then
     log "Branch pushed successfully"
 else
     error "Failed to push branch to origin"
-    # Clean up on failure
     git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
     exit 1
 fi
 
-# Get repo URL for workflow
 REPO_URL=$(git config --get remote.origin.url)
-log "Repo URL: $REPO_URL"
-
-# Prepare workflow manifest
-WORKFLOW_MANIFEST="/tmp/rust-verify-$BEAD_ID.yaml"
-
-cat > "$WORKFLOW_MANIFEST" <<EOF
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: rust-verify-${BEAD_ID}-${WORKER_NAME}-
-  namespace: argo-workflows
-  labels:
-    bead-id: "${BEAD_ID}"
-    worker-name: "${WORKER_NAME}"
-spec:
-  workflowTemplateRef:
-    name: rust-verify
-  arguments:
-    parameters:
-      - name: repo
-        value: "${REPO_URL}"
-      - name: revision
-        value: "refs/heads/${BRANCH_NAME}"
-      - name: test-args
-        value: "${TEST_ARGS}"
-EOF
-
-# Dry run mode
-if [ "${DRY_RUN:-false}" = "true" ]; then
-    warn "DRY_RUN mode: skipping workflow submission"
-    log "Workflow manifest:"
-    cat "$WORKFLOW_MANIFEST"
-
-    # Clean up branch
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/needle-verify.XXXXXX")
+cleanup() {
+    rm -rf "$WORK_DIR"
     git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
     git branch -D "$BRANCH_NAME" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT HUP INT TERM
 
+REQUEST_BODY=$(jq -n \
+    --arg template "rust-verify" \
+    --arg run_id "$RUN_ID" \
+    --arg repo "$REPO_URL" \
+    --arg revision "refs/heads/$BRANCH_NAME" \
+    --arg test_args "$TEST_ARGS" \
+    '{template: $template, "run-id": $run_id, repo: $repo, revision: $revision, "test-args": $test_args}')
+
+if [ "${DRY_RUN:-false}" = "true" ]; then
+    warn "DRY_RUN mode: skipping /ci-run submission"
+    printf '%s\n' "$REQUEST_BODY"
     exit 0
 fi
 
-# Submit workflow
-log "Submitting rust-verify workflow"
-if kubectl --kubeconfig="$KUBECONFIG" create -f "$WORKFLOW_MANIFEST" 2>&1 | tee /tmp/workflow-submit.log; then
-    WORKFLOW_NAME=$(grep "workflow.argoproj.io/" /tmp/workflow-submit.log | head -1 | awk '{print $1}' || echo "")
-    log "Workflow submitted: ${WORKFLOW_NAME:-rust-verify-$BEAD_ID}"
-else
-    error "Failed to submit workflow"
-
-    # Clean up branch on failure
-    git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
-    git branch -D "$BRANCH_NAME" > /dev/null 2>&1 || true
-
+if [ ! -r "$CI_RUN_TOKEN_FILE" ]; then
+    error "CI run token file not found or unreadable: $CI_RUN_TOKEN_FILE"
     exit 1
 fi
 
-# Extract actual workflow name from submit output
-if [ -z "$WORKFLOW_NAME" ]; then
-    # Fallback: get most recent workflow with our labels
-    WORKFLOW_NAME=$(kubectl --kubeconfig="$KUBECONFIG" get workflows \
-        -n argo-workflows \
-        -l "bead-id=${BEAD_ID},worker-name=${WORKER_NAME}" \
-        -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
-fi
+AUTH_HEADER_FILE="$WORK_DIR/auth-header"
+{
+    printf 'Authorization: Bearer '
+    tr -d '\r\n' < "$CI_RUN_TOKEN_FILE"
+    printf '\n'
+} > "$AUTH_HEADER_FILE"
 
-if [ -z "$WORKFLOW_NAME" ]; then
-    error "Could not determine workflow name"
+RESPONSE_FILE="$WORK_DIR/submit-response"
+HTTP_CODE=$(curl --silent --show-error --output "$RESPONSE_FILE" \
+    --write-out '%{http_code}' \
+    --header 'Content-Type: application/json' \
+    --header "@$AUTH_HEADER_FILE" \
+    --data "$REQUEST_BODY" \
+    "$CI_RUN_URL") || {
+        error "Failed to submit rust-verify to $CI_RUN_URL"
+        exit 1
+    }
+if [[ ! "$HTTP_CODE" =~ ^2 ]]; then
+    error "rust-verify submission returned HTTP $HTTP_CODE"
+    sed -n '1,80p' "$RESPONSE_FILE" >&2
     exit 1
 fi
 
-log "Monitoring workflow: $WORKFLOW_NAME"
-
-# Poll for workflow completion
+log "Submitted rust-verify run $RUN_ID; monitoring workflow $WORKFLOW_NAME"
 POLL_INTERVAL=10
-MAX_WAIT=1800  # 30 minutes
+MAX_WAIT=1800
 ELAPSED=0
 
-while [ $ELAPSED -lt $MAX_WAIT ]; do
-    # Get workflow status
-    WORKFLOW_STATUS=$(kubectl --kubeconfig="$KUBECONFIG" get workflow "$WORKFLOW_NAME" \
-        -n argo-workflows \
-        -o jsonpath='{.status.phase}' 2>/dev/null || echo "Unknown")
-
-    WORKFLOW_MESSAGE=$(kubectl --kubeconfig="$KUBECONFIG" get workflow "$WORKFLOW_NAME" \
-        -n argo-workflows \
-        -o jsonpath='{.status.message}' 2>/dev/null || echo "")
-
+while [ "$ELAPSED" -lt "$MAX_WAIT" ]; do
+    WORKFLOW_STATUS=$(kubectl_ci get workflow "$WORKFLOW_NAME" \
+        -n "$CI_RUN_NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Unknown")
+    WORKFLOW_MESSAGE=$(kubectl_ci get workflow "$WORKFLOW_NAME" \
+        -n "$CI_RUN_NAMESPACE" -o jsonpath='{.status.message}' 2>/dev/null || echo "")
     log "Workflow status: $WORKFLOW_STATUS ${WORKFLOW_MESSAGE:+($WORKFLOW_MESSAGE)}"
 
     case "$WORKFLOW_STATUS" in
         Succeeded)
-            log "Workflow succeeded!"
-
-            # Get output parameters
-            RESULT=$(kubectl --kubeconfig="$KUBECONFIG" get workflow "$WORKFLOW_NAME" \
-                -n argo-workflows \
+            RESULT=$(kubectl_ci get workflow "$WORKFLOW_NAME" \
+                -n "$CI_RUN_NAMESPACE" \
                 -o jsonpath='{.status.outputs.parameters[?(@.name=="result")].value}' 2>/dev/null || echo "")
-
-            OUTPUT=$(kubectl --kubeconfig="$KUBECONFIG" get workflow "$WORKFLOW_NAME" \
-                -n argo-workflows \
+            OUTPUT=$(kubectl_ci get workflow "$WORKFLOW_NAME" \
+                -n "$CI_RUN_NAMESPACE" \
                 -o jsonpath='{.status.outputs.parameters[?(@.name=="output")].value}' 2>/dev/null || echo "")
-
             log "Result: $RESULT"
-
-            # Clean up branch
-            git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
-            git branch -D "$BRANCH_NAME" > /dev/null 2>&1 || true
-
-            # Return exit code based on result
             if [ "$RESULT" = "pass" ]; then
                 log "Verification PASSED"
-                [ -n "$OUTPUT" ] && echo "$OUTPUT"
+                [ -n "$OUTPUT" ] && printf '%s\n' "$OUTPUT"
                 exit 0
-            else
-                error "Verification FAILED"
-                [ -n "$OUTPUT" ] && echo "$OUTPUT" >&2
-                exit 1
             fi
+            error "Verification FAILED"
+            [ -n "$OUTPUT" ] && printf '%s\n' "$OUTPUT" >&2
+            exit 1
             ;;
-        Failed|Error)
+        Failed|Error|Errored)
             error "Workflow failed: $WORKFLOW_STATUS"
-
-            # Get output if available
-            OUTPUT=$(kubectl --kubeconfig="$KUBECONFIG" get workflow "$WORKFLOW_NAME" \
-                -n argo-workflows \
+            OUTPUT=$(kubectl_ci get workflow "$WORKFLOW_NAME" \
+                -n "$CI_RUN_NAMESPACE" \
                 -o jsonpath='{.status.outputs.parameters[?(@.name=="output")].value}' 2>/dev/null || echo "")
-
-            [ -n "$OUTPUT" ] && echo "$OUTPUT" >&2
-
-            # Clean up branch
-            git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
-            git branch -D "$BRANCH_NAME" > /dev/null 2>&1 || true
-
+            [ -n "$OUTPUT" ] && printf '%s\n' "$OUTPUT" >&2
             exit 1
             ;;
         Pending|Running)
-            # Continue polling
             sleep "$POLL_INTERVAL"
             ELAPSED=$((ELAPSED + POLL_INTERVAL))
             ;;
@@ -282,11 +204,5 @@ while [ $ELAPSED -lt $MAX_WAIT ]; do
     esac
 done
 
-# Timeout reached
 error "Workflow did not complete within ${MAX_WAIT}s"
-
-# Clean up branch
-git checkout main > /dev/null 2>&1 || git checkout master > /dev/null 2>&1 || true
-git branch -D "$BRANCH_NAME" > /dev/null 2>&1 || true
-
 exit 1

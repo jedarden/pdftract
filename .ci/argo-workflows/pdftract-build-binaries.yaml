@@ -22,14 +22,14 @@ apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-build-binaries
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-build-binaries
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: build-matrix
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion
@@ -89,7 +89,7 @@ spec:
             path: config.json
     # === osxcross SDK Secret Volume ===
     # The osxcross-sdk Secret contains the macOS SDK tarball.
-    # This Secret is pre-created in the argo-workflows namespace.
+    # This Secret is pre-created in the ci namespace.
     - name: osxcross-sdk
       secret:
         secretName: osxcross-sdk
@@ -526,7 +526,7 @@ spec:
             COMMIT_SHA = "{{workflow.parameters.commit-sha}}"
             REPO = "{{workflow.parameters.repo}}"
             BUILD_TYPE = "https://argoproj.io/argo-workflows@v1"
-            BUILDER_ID = "https://iad-ci-oidc.ardenone.com/argo-workflows/pdftract-release-cascade"
+            BUILDER_ID = "https://ardenone-cluster-oidc.ardenone.com/argo-workflows/pdftract-release-cascade"
 
             # Artifact directory
             artifacts_dir = "/artifacts"

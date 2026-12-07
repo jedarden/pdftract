@@ -27,20 +27,20 @@
 #
 # Bead: pdftract-5lvpu
 # Plan section: SDK Architecture / Per-SDK Release Channels, line 3599 (Swift v1.1+)
-# ADR-009: Argo Workflows on iad-ci only
+# ADR-009: Argo Workflows on the ardenone-cluster ci lane
 #
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-swift-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-swift-publish
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: publish-swift-sdk
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion

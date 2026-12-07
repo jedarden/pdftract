@@ -36,20 +36,20 @@
 #
 # Bead: pdftract-2wif9
 # Plan section: SDK Architecture / Per-SDK Release Channels, line 3594
-# ADR-009: All CI runs on iad-ci; GitHub Actions are disabled.
+# ADR-009: All CI runs on the ardenone-cluster ci lane; GitHub Actions are disabled.
 #
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-java-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-java-publish
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: publish-java
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC: OnPodCompletion
 

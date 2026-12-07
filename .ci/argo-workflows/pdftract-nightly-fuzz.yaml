@@ -29,7 +29,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
   name: pdftract-nightly-fuzz
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-nightly-fuzz
     app.kubernetes.io/component: ci
@@ -53,7 +53,7 @@ spec:
             key: pdftract
     entrypoint: pipeline
     onExit: capture-evidence
-    serviceAccountName: argo-workflow
+    serviceAccountName: argo-ci
     parallelism: 2  # Shared ReadWriteOnce PVCs keep the run on one node.
 
     # === Workflow Timeout Structure ===

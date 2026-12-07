@@ -53,7 +53,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-ci
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-ci
     app.kubernetes.io/component: ci
@@ -73,13 +73,13 @@ spec:
   # Basis: sum of per-step deadlines x attempts = 21480s, +50% headroom.
   activeDeadlineSeconds: 32100
   entrypoint: pipeline
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
   # onExit is a workflow-level field; this was templates[0].dag.onExit,
   # which Argo prunes, so this handler had never actually run.
   onExit: on-exit
 
   # Artifacts carry state between steps (workflow metadata, binaries,
-  # conformance reports). The iad-ci controller sets no default
+  # conformance reports). The ardenone-cluster ci controller sets no default
   # artifactRepository, so without this ref the first artifact save fails the
   # wait container: "artifact storage is not configured" (exit 64). Same
   # repository the pdftract build and release templates use.
@@ -202,11 +202,11 @@ spec:
                 - name: state
                   value: pending
                 - name: context
-                  value: iad-ci/pdftract-ci
+                  value: ardenone-ci/pdftract-ci
                 - name: description
                   value: "pdftract CI running ({{workflow.parameters.ref}})"
                 - name: target_url
-                  value: "https://argo-ci.ardenone.com/workflows/argo-workflows/{{workflow.name}}"
+                  value: "http://traefik-ardenone-cluster:8001/apis/argoproj.io/v1alpha1/namespaces/ci/workflows/{{workflow.name}}"
 
           - name: setup
             template: setup
@@ -342,7 +342,7 @@ spec:
     # Posts the terminal Forgejo commit status for the triggering revision.
     #
     # Replaces a handler that POSTed a JSON payload to
-    # https://argo-pr-status.argo-workflows.svc.cluster.local/v1/report — a
+    # https://argo-pr-status.ci.svc.cluster.local/v1/report — a
     # service that has never existed in this cluster, so every run lost its
     # status and the `else` branch printed "expected during initial CI setup"
     # forever. forgejo-commit-status is the shared, working path (in-cluster
@@ -358,7 +358,7 @@ spec:
       # templates; on-exit is a steps template, so Argo's validating webhook
       # rejected the whole WorkflowTemplate ("spec.templates: Invalid value:
       # \"array\": activeDeadlineSeconds is only valid for leaf templates") --
-      # which failed every automated ArgoCD sync of argo-workflows-ns-iad-ci
+      # which failed every automated ArgoCD sync of the retired ci workload
       # from 2026-09-05 12:54Z onward and left ~200 live WorkflowTemplates
       # drifted from git. The bound this line was meant to provide already
       # exists one level down: post-final-status-forgejo inherits the 200s
@@ -384,11 +384,11 @@ spec:
                 - name: state
                   value: "{{steps.map-state.outputs.parameters.forgejo-state}}"
                 - name: context
-                  value: iad-ci/pdftract-ci
+                  value: ardenone-ci/pdftract-ci
                 - name: description
                   value: "pdftract CI {{workflow.status}}"
                 - name: target_url
-                  value: "https://argo-ci.ardenone.com/workflows/argo-workflows/{{workflow.name}}"
+                  value: "http://traefik-ardenone-cluster:8001/apis/argoproj.io/v1alpha1/namespaces/ci/workflows/{{workflow.name}}"
 
     # A steps task may only invoke a template; putting script or outputs on the
     # task itself is silently pruned by the Kubernetes API. Keep the mapping in
@@ -512,7 +512,7 @@ spec:
               },
               "container_images": $CONTAINER_IMAGES,
               "workflow_name": "{{workflow.name}}",
-              "argo_ui_url": "https://argo-ci.ardenone.com/workflows/argo-workflows/{{workflow.name}}",
+              "argo_ui_url": "http://traefik-ardenone-cluster:8001/apis/argoproj.io/v1alpha1/namespaces/ci/workflows/{{workflow.name}}",
               "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             }
             EOF
@@ -560,7 +560,7 @@ spec:
     # === Source, GitOps, and live nightly workflow drift gate ===
     # The deployed copy is in declarative-config. Only cluster-specific
     # resources maps may differ there. Read the live CronWorkflows through
-    # iad-ci's read-only proxy and compare their full specs with GitOps.
+    # ardenone-cluster's read-only proxy and compare their full specs with GitOps.
     - name: workflow-source-drift
       activeDeadlineSeconds: 300
       container:
@@ -4150,7 +4150,7 @@ spec:
               --arg predicateType "https://slsa.dev/provenance/v1.0" \
               --arg subjects "$SUBJECTS" \
               --arg buildType "https://argoproj.io/argo-workflows@v1" \
-              --arg builderId "https://iad-ci-oidc.ardenone.com/argo-workflows/pdftract-ci" \
+              --arg builderId "https://ardenone-cluster-oidc.ardenone.com/argo-workflows/pdftract-ci" \
               --arg invocationId "$INVOCATION_ID" \
               --arg timestamp "$BUILD_TIMESTAMP" \
               --arg commitSha "$COMMIT_SHA" \
@@ -4340,7 +4340,7 @@ spec:
               echo "  ✓ slsa-verifier validated structure"
             else
               echo "  WARN: Full cryptographic verification requires OIDC issuer registration"
-              echo "  See ADR-009 for iad-ci cluster OIDC setup"
+              echo "  See ADR-009 for ardenone-cluster ci lane OIDC setup"
             fi
 
             echo "=========================================="

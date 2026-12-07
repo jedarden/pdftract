@@ -112,10 +112,10 @@
 # === Credential (strategy §8.3, as corrected 2026-09-15) ===
 #
 # The tap push token travels by reference end to end:
-# secret/rs-manager/iad-ci/forgejo/homebrew-tap-push-token on the
-# rs-manager OpenBao instance (the one iad-ci's ClusterSecretStore
+# secret/ardenone-cluster/ci/homebrew-tap-push-token on the
+# ardenone-cluster OpenBao instance (the one the ci lane's ClusterSecretStore
 # "openbao" serves) -> ExternalSecret homebrew-tap-push-token
-# (declarative-config k8s/iad-ci/argo-workflows/
+# (declarative-config k8s/ardenone-cluster/ci/
 # homebrew-tap-push-token-externalsecret.yml, enabled 2026-09-15 by
 # pdftract-54cad4cb; verified SecretSynced=True 2026-09-26) -> the
 # homebrew-tap-push-token k8s Secret this template's push-tap step
@@ -145,14 +145,14 @@ apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-homebrew-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-homebrew-publish
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: homebrew-pipeline
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   # Backstop: see "Failure and retry behavior" above for the math.
   # Per-step activeDeadlineSeconds does not cover a pod that hangs
@@ -164,7 +164,7 @@ spec:
   # ttlSecondsAfterFinished keys are not valid against this cluster's
   # Argo CRD -- the string podGC failed the WorkflowTemplate apply
   # outright ("spec.podGC in body must be of type object",
-  # argo-workflows-ns-iad-ci sync Failed 2026-09-15), and
+  # the retired ci workload sync Failed 2026-09-15), and
   # ttlSecondsAfterFinished is not an Argo field at all (silently
   # pruned; the TTL never applied). Same shape as the SDK publish
   # siblings in this directory.
@@ -193,10 +193,10 @@ spec:
         value: homebrew/brew:4.6.20
         description: "Pinned Homebrew image (semver tag, never a floating ref) used for install verification"
       - name: sums-identity-regexp
-        value: "https://iad-ci-oidc.ardenone.com.*"
+        value: "https://ardenone-cluster-oidc.ardenone.com.*"
         description: "Certificate identity regexp the SHA256SUMS signing certificate must match -- must equal pdftract-github-release's COSIGN_CERTIFICATE_IDENTITY"
       - name: sums-oidc-issuer
-        value: "https://iad-ci-oidc.ardenone.com"
+        value: "https://ardenone-cluster-oidc.ardenone.com"
         description: "OIDC issuer the SHA256SUMS signing certificate must name -- must equal pdftract-github-release's COSIGN_OIDC_ISSUER"
 
   templates:
@@ -352,11 +352,11 @@ spec:
     # it ships from. If exact signer parity is ever required, switch to
     # the digest-pinned upstream binary
     # f669f41176cb1d58bb6a3fdb06e24861540cfdb5a571b4ec5eb2218b0df5d304).
-    # The verification enforces the iad-ci OIDC identity constraints --
+    # The verification enforces the ardenone-cluster ci OIDC identity constraints --
     # the same identity/issuer pdftract-github-release signs with.
     # --insecure-ignore-tlog skips only the rekor inclusion check so the
     # verdict is deterministic from inside the cluster; the signature,
-    # the Fulcio certificate chain, and the iad-ci OIDC identity are
+    # the Fulcio certificate chain, and the ardenone-cluster ci OIDC identity are
     # still fully verified (cosign warns about the skipped tlog check,
     # which is the documented trade-off).
     #
@@ -506,7 +506,7 @@ spec:
     # checksum fixture with the real template from the default branch.
     #
     # The rendered formula is handed to push-tap as a base64 parameter,
-    # not an artifact: iad-ci has no artifact repository, and an
+    # not an artifact: the ci lane has no artifact repository, and an
     # outputs.artifacts node fails there with exit 64. The formula is
     # ~2 KB, comfortably inside a workflow-status parameter.
     #
@@ -857,7 +857,7 @@ spec:
             cpu: 1000m
             memory: 2Gi
           limits:
-            # iad-ci's largest compute1-8 node exposes 3500m CPU / 6.16GiB;
+            # The lane's largest CI node exposes 3500m CPU / 6.16GiB;
             # higher limits can never schedule and are rejected by the
             # cluster's manifest guardrail.
             cpu: 3500m

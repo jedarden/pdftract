@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Run with a Kubernetes context allowed to create/delete an ephemeral Pod in
-# argo-workflows. The Pod receives the existing read-only Garage key by Secret
+# ci. The Pod receives the existing read-only Garage key by Secret
 # reference; credential bytes never enter the local shell or command line.
 if [[ $# -ne 3 ]]; then
     echo "usage: $0 <pdftract-nightly-fuzz|pdftract-nightly-supply-chain> <workflow-name> <output.tgz>" >&2
@@ -27,12 +27,12 @@ fi
 pod=''
 cleanup() {
     if [[ -n "$pod" ]]; then
-        kubectl -n argo-workflows delete pod "$pod" --wait=false >/dev/null 2>&1 || true
+        kubectl -n ci delete pod "$pod" --wait=false >/dev/null 2>&1 || true
     fi
 }
 trap cleanup EXIT
 
-pod=$(kubectl -n argo-workflows create -f - -o jsonpath='{.metadata.name}' <<'YAML'
+pod=$(kubectl -n ci create -f - -o jsonpath='{.metadata.name}' <<'YAML'
 apiVersion: v1
 kind: Pod
 metadata:
@@ -67,17 +67,17 @@ spec:
           memory: 256Mi
 YAML
 )
-kubectl -n argo-workflows wait --for=condition=Ready "pod/$pod" --timeout=120s >/dev/null
+kubectl -n ci wait --for=condition=Ready "pod/$pod" --timeout=120s >/dev/null
 
 key="pdftract/nightly/$schedule/$workflow/evidence.tgz"
 endpoint=http://needle-ci-artifacts-iad.argo-workflows.svc.cluster.local:3900
-kubectl -n argo-workflows exec "$pod" -c reader -- \
+kubectl -n ci exec "$pod" -c reader -- \
     aws --endpoint-url="$endpoint" s3api head-object \
     --bucket needle-ci-artifacts --key "$key" >/dev/null
-kubectl -n argo-workflows exec "$pod" -c reader -- \
+kubectl -n ci exec "$pod" -c reader -- \
     aws --endpoint-url="$endpoint" s3 cp --no-progress \
     "s3://needle-ci-artifacts/$key" /tmp/evidence.tgz >/dev/null
-if ! kubectl -n argo-workflows exec "$pod" -c reader -- cat /tmp/evidence.tgz > "$output"; then
+if ! kubectl -n ci exec "$pod" -c reader -- cat /tmp/evidence.tgz > "$output"; then
     rm -f -- "$output"
     exit 1
 fi

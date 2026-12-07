@@ -11,7 +11,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
   name: pdftract-nightly-supply-chain
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-nightly-supply-chain
     app.kubernetes.io/component: ci
@@ -27,7 +27,7 @@ spec:
   workflowSpec:
     entrypoint: pipeline
     onExit: capture-evidence
-    serviceAccountName: argo-workflow
+    serviceAccountName: argo-ci
 
     # Audit (1800s) + deny (1800s), with scheduling and image pull headroom.
     activeDeadlineSeconds: 5400

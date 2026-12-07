@@ -24,20 +24,20 @@
 #
 # Bead: pdftract-5bjwj
 # Plan section: SDK Architecture / Per-SDK Release Channels, line 3573
-# ADR-009: Argo Workflows on iad-ci only
+# ADR-009: Argo Workflows on the ardenone-cluster ci lane
 #
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-dotnet-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-dotnet-publish
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: publish-dotnet-sdk
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion

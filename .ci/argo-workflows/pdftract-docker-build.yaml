@@ -24,14 +24,14 @@ apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-docker-build
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-docker-build
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: build-all-variants
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC: OnPodCompletion
 
@@ -623,7 +623,7 @@ spec:
 
             echo "Signing: ${IMAGE_REF}"
 
-            # Sign with cosign (keyless, OIDC from iad-ci)
+            # Sign with cosign (keyless, OIDC from the ardenone-cluster ci lane)
             # The OIDC token is mounted from the projected service account token volume
             cosign sign \
               --yes \
@@ -680,7 +680,7 @@ spec:
                 },
                 "runDetails": {
                   "builder": {
-                    "id": "https://iad-ci-oidc.ardenone.com/argo-workflows/pdftract-docker-build",
+                    "id": "https://ardenone-cluster-oidc.ardenone.com/argo-workflows/pdftract-docker-build",
                     "builderDependencies": [],
                     "version": {
                       "argo": "v3.5.x"
@@ -714,9 +714,9 @@ spec:
             value: ghcr.io/jedarden/pdftract-signatures
           # OIDC configuration for keyless signing
           - name: COSIGN_OIDC_ISSUER
-            value: "https://iad-ci-oidc.ardenone.com"
+            value: "https://ardenone-cluster-oidc.ardenone.com"
           - name: COSIGN_CERTIFICATE_IDENTITY
-            value: "https://iad-ci-oidc.ardenone.com.*"
+            value: "https://ardenone-cluster-oidc.ardenone.com.*"
           - name: COSIGN_OIDC_TOKEN
             value: /var/run/secrets/tokens/oidc-token
         volumeMounts:
@@ -798,9 +798,9 @@ spec:
             value: ghcr.io/jedarden/pdftract-signatures
           # OIDC configuration for keyless signing
           - name: COSIGN_OIDC_ISSUER
-            value: "https://iad-ci-oidc.ardenone.com"
+            value: "https://ardenone-cluster-oidc.ardenone.com"
           - name: COSIGN_CERTIFICATE_IDENTITY
-            value: "https://iad-ci-oidc.ardenone.com.*"
+            value: "https://ardenone-cluster-oidc.ardenone.com.*"
           - name: COSIGN_OIDC_TOKEN
             value: /var/run/secrets/tokens/oidc-token
         volumeMounts:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Workflow polling and log collection module for Argo Workflows on iad-ci.
+Workflow polling and log collection module for Argo Workflows on the
+ardenone-cluster ci lane.
 
 This module provides functionality to:
 - Poll workflow status until completion
@@ -10,7 +11,7 @@ This module provides functionality to:
 Usage:
     from workflow_poller import WorkflowPoller
 
-    poller = WorkflowPoller(kubeconfig="~/.kube/iad-ci.kubeconfig")
+    poller = WorkflowPoller()
 
     # Poll workflow status
     phase = poller.poll_until_completion("workflow-name", timeout=1800)
@@ -76,11 +77,13 @@ class WorkflowPoller:
     """
     Polls Argo Workflow status until completion.
 
-    This class handles polling workflow status on iad-ci cluster,
+    This class handles polling workflow status through the lane's read-only
+    Kubernetes proxy,
     with exponential backoff and jitter for intelligent polling.
 
     Attributes:
-        kubeconfig: Path to kubectl config (default: ~/.kube/iad-ci.kubeconfig)
+        kubeconfig: Optional explicit kubectl config; by default the
+            ardenone-cluster read-only proxy is used
         initial_poll_interval: Initial seconds between status checks (default: 5)
         max_poll_interval: Maximum seconds between status checks (default: 60)
         timeout: Maximum time to wait for completion (default: 1800)
@@ -96,20 +99,25 @@ class WorkflowPoller:
         timeout: int = 1800,
         initial_poll_interval: int = 5,
         max_poll_interval: int = 60,
-        jitter_percent: float = 0.2
+        jitter_percent: float = 0.2,
+        kube_server: Optional[str] = None
     ):
         """
         Initialize workflow poller.
 
         Args:
-            kubeconfig: Path to kubectl config (default: ~/.kube/iad-ci.kubeconfig)
+            kubeconfig: Optional explicit kubectl config; by default the
+                ardenone-cluster read-only proxy is used
             poll_interval: DEPRECATED - Seconds between status checks (default: 10)
             timeout: Maximum time to wait for completion in seconds (default: 1800)
             initial_poll_interval: Initial seconds between status checks (default: 5)
             max_poll_interval: Maximum seconds between status checks (default: 60)
             jitter_percent: Percentage of jitter to apply, 0.2 = ±20% (default: 0.2)
         """
-        self.kubeconfig = Path(kubeconfig or os.path.expanduser("~/.kube/iad-ci.kubeconfig"))
+        self.kubeconfig = Path(kubeconfig) if kubeconfig else None
+        self.kube_server = kube_server or os.environ.get(
+            "CI_RUN_KUBE_SERVER", "http://traefik-ardenone-cluster:8001"
+        )
         # Support legacy poll_interval parameter
         if poll_interval != 10:
             self.initial_poll_interval = poll_interval
@@ -120,8 +128,17 @@ class WorkflowPoller:
         self.timeout = timeout
         self.jitter_percent = jitter_percent
 
-        if not self.kubeconfig.exists():
+        if self.kubeconfig is not None and not self.kubeconfig.exists():
             raise WorkflowPollingError(f"kubeconfig not found: {self.kubeconfig}")
+
+    def _kubectl_prefix(self) -> List[str]:
+        """Return kubectl transport arguments for the ci lane."""
+        if self.kubeconfig is not None:
+            return ["kubectl", "--kubeconfig", str(self.kubeconfig)]
+        return [
+            "kubectl", "--kubeconfig", "/dev/null", "--server", self.kube_server,
+            "--request-timeout=20s"
+        ]
 
     def _calculate_poll_interval(self, attempt: int) -> float:
         """
@@ -142,13 +159,13 @@ class WorkflowPoller:
 
         return max(0, interval)  # Ensure non-negative
 
-    def get_workflow_status(self, workflow_name: str, namespace: str = "argo-workflows") -> WorkflowStatus:
+    def get_workflow_status(self, workflow_name: str, namespace: str = "ci") -> WorkflowStatus:
         """
         Get current workflow status via kubectl.
 
         Args:
             workflow_name: Name of the workflow to check
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             WorkflowStatus with current phase
@@ -156,9 +173,7 @@ class WorkflowPoller:
         Raises:
             WorkflowPollingError: If kubectl command fails
         """
-        cmd = [
-            "kubectl",
-            "--kubeconfig", str(self.kubeconfig),
+        cmd = self._kubectl_prefix() + [
             "get", "workflow", workflow_name,
             "-n", namespace,
             "-o", "jsonpath='{.status.phase}'"
@@ -194,7 +209,7 @@ class WorkflowPoller:
         self,
         workflow_name: str,
         parameter_name: str,
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> Optional[str]:
         """
         Get a specific output parameter from a completed workflow.
@@ -202,14 +217,12 @@ class WorkflowPoller:
         Args:
             workflow_name: Name of the workflow
             parameter_name: Name of the output parameter to retrieve
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             Parameter value as string, or None if not found
         """
-        cmd = [
-            "kubectl",
-            "--kubeconfig", str(self.kubeconfig),
+        cmd = self._kubectl_prefix() + [
             "get", "workflow", workflow_name,
             "-n", namespace,
             "-o", f"jsonpath='{{.status.outputs.parameters[?(@.name==\"{parameter_name}\")].value}}'"
@@ -239,14 +252,14 @@ class WorkflowPoller:
     def get_workflow_outputs(
         self,
         workflow_name: str,
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> Dict[str, str]:
         """
         Get all output parameters from a completed workflow.
 
         Args:
             workflow_name: Name of the workflow
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             Dictionary mapping parameter names to values
@@ -264,7 +277,7 @@ class WorkflowPoller:
     def get_rust_verify_result(
         self,
         workflow_name: str,
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> WorkflowResult:
         """
         Get structured result from a rust-verify workflow.
@@ -276,7 +289,7 @@ class WorkflowPoller:
 
         Args:
             workflow_name: Name of the workflow
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             WorkflowResult with exit_code, phase, output, and result
@@ -317,7 +330,7 @@ class WorkflowPoller:
     def poll_workflow_result(
         self,
         workflow_name: str,
-        namespace: str = "argo-workflows",
+        namespace: str = "ci",
         timeout: Optional[int] = None
     ) -> WorkflowResult:
         """
@@ -328,7 +341,7 @@ class WorkflowPoller:
 
         Args:
             workflow_name: Name of the workflow to poll
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
             timeout: Maximum time to wait in seconds (overrides instance timeout)
 
         Returns:
@@ -347,7 +360,7 @@ class WorkflowPoller:
     def poll_until_completion(
         self,
         workflow_name: str,
-        namespace: str = "argo-workflows",
+        namespace: str = "ci",
         timeout: Optional[int] = None
     ) -> str:
         """
@@ -361,7 +374,7 @@ class WorkflowPoller:
 
         Args:
             workflow_name: Name of the workflow to poll
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
             timeout: Maximum time to wait in seconds (overrides instance timeout)
 
         Returns:
@@ -424,14 +437,14 @@ class WorkflowPoller:
     def discover_workflow_pods(
         self,
         workflow_name: str,
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> List[str]:
         """
         Discover all pods created by a workflow.
 
         Args:
             workflow_name: Name of the workflow to discover pods for
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             List of pod names created by the workflow
@@ -439,9 +452,7 @@ class WorkflowPoller:
         Raises:
             WorkflowPollingError: If pod discovery fails
         """
-        cmd = [
-            "kubectl",
-            "--kubeconfig", str(self.kubeconfig),
+        cmd = self._kubectl_prefix() + [
             "get", "pods",
             "-n", namespace,
             "-l", f"workflows.argoproj.io/workflow={workflow_name}",
@@ -485,7 +496,7 @@ class WorkflowPoller:
         self,
         pod_name: str,
         container: str = "main",
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> str:
         """
         Fetch logs from a specific pod container.
@@ -493,7 +504,7 @@ class WorkflowPoller:
         Args:
             pod_name: Name of the pod to fetch logs from
             container: Container name (default: main)
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             Log output as string
@@ -501,9 +512,7 @@ class WorkflowPoller:
         Raises:
             WorkflowPollingError: If log fetching fails
         """
-        cmd = [
-            "kubectl",
-            "--kubeconfig", str(self.kubeconfig),
+        cmd = self._kubectl_prefix() + [
             "logs", pod_name,
             "-n", namespace,
             "-c", container
@@ -538,7 +547,7 @@ class WorkflowPoller:
         self,
         workflow_name: str,
         container: str = "main",
-        namespace: str = "argo-workflows"
+        namespace: str = "ci"
     ) -> str:
         """
         Collect logs from all pods created by a workflow.
@@ -549,7 +558,7 @@ class WorkflowPoller:
         Args:
             workflow_name: Name of the workflow to collect logs from
             container: Container name (default: main)
-            namespace: Kubernetes namespace (default: argo-workflows)
+            namespace: Kubernetes namespace (default: ci)
 
         Returns:
             Concatenated log output from all workflow pods as string
@@ -661,7 +670,7 @@ def collect_workflow_logs(
     workflow_name: str,
     kubeconfig: Optional[str] = None,
     container: str = "main",
-    namespace: str = "argo-workflows"
+    namespace: str = "ci"
 ) -> str:
     """
     Convenience function to collect logs from a completed workflow.
@@ -670,7 +679,7 @@ def collect_workflow_logs(
         workflow_name: Name of the workflow to collect logs from
         kubeconfig: Path to kubectl config
         container: Container name (default: main)
-        namespace: Kubernetes namespace (default: argo-workflows)
+        namespace: Kubernetes namespace (default: ci)
 
     Returns:
         Concatenated log output from all workflow pods
@@ -703,7 +712,7 @@ if __name__ == "__main__":
     else:
         offset = 0
 
-    namespace = sys.argv[offset + 2] if len(sys.argv) > offset + 2 else "argo-workflows"
+    namespace = sys.argv[offset + 2] if len(sys.argv) > offset + 2 else "ci"
     timeout = int(sys.argv[offset + 3]) if len(sys.argv) > offset + 3 else 1800
 
     try:

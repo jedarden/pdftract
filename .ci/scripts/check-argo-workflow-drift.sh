@@ -3,7 +3,7 @@ set -eu
 
 # The Argo manifests are maintained in pdftract and promoted to
 # declarative-config. The deployment repository may change only Kubernetes
-# resource requests/limits for the iad-ci cluster; each workflow contract must
+# resource requests/limits for the ardenone-cluster ci lane; each workflow contract must
 # remain byte-for-byte identical after those blocks are normalized away.
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -14,10 +14,10 @@ SUPPLY_CHAIN_SOURCE_FILE=${PDFTRACT_SUPPLY_CHAIN_SOURCE:-$REPO_ROOT/.ci/argo-wor
 EVIDENCE_SOURCE_FILE=${PDFTRACT_EVIDENCE_SOURCE:-$REPO_ROOT/.ci/argo-workflows/pdftract-nightly-evidence-configmap.yaml}
 CONFIG_URL=${DECLARATIVE_CONFIG_REPO_URL:-https://git.ardenone.com/jedarden/declarative-config.git}
 CONFIG_REF=${DECLARATIVE_CONFIG_REF:-main}
-CONFIG_PATH=${DECLARATIVE_CONFIG_WORKFLOW_PATH:-k8s/iad-ci/argo-workflows/pdftract-ci.yaml}
-FUZZ_CONFIG_PATH=${DECLARATIVE_CONFIG_FUZZ_WORKFLOW_PATH:-k8s/iad-ci/argo-workflows/pdftract-nightly-fuzz.yaml}
-SUPPLY_CHAIN_CONFIG_PATH=${DECLARATIVE_CONFIG_SUPPLY_CHAIN_WORKFLOW_PATH:-k8s/iad-ci/argo-workflows/pdftract-nightly-supply-chain.yaml}
-EVIDENCE_CONFIG_PATH=${DECLARATIVE_CONFIG_EVIDENCE_PATH:-k8s/iad-ci/argo-workflows/pdftract-nightly-evidence-configmap.yaml}
+CONFIG_PATH=${DECLARATIVE_CONFIG_WORKFLOW_PATH:-k8s/ardenone-cluster/ci/pdftract-ci.yaml}
+FUZZ_CONFIG_PATH=${DECLARATIVE_CONFIG_FUZZ_WORKFLOW_PATH:-k8s/ardenone-cluster/ci/pdftract-nightly-fuzz.yaml}
+SUPPLY_CHAIN_CONFIG_PATH=${DECLARATIVE_CONFIG_SUPPLY_CHAIN_WORKFLOW_PATH:-k8s/ardenone-cluster/ci/pdftract-nightly-supply-chain.yaml}
+EVIDENCE_CONFIG_PATH=${DECLARATIVE_CONFIG_EVIDENCE_PATH:-k8s/ardenone-cluster/ci/pdftract-nightly-evidence-configmap.yaml}
 CONFIG_DIR=${DECLARATIVE_CONFIG_DIR:-}
 LIVE_CHECK=0
 case ${1:-} in
@@ -146,7 +146,8 @@ echo "Allowed deployment-only differences: resources maps"
 if [ "$LIVE_CHECK" -eq 1 ]; then
     # This in-cluster proxy uses the devpod-observer read-only ServiceAccount.
     # The CI workflow's own ServiceAccount cannot read CronWorkflows.
-    LIVE_API_BASE=${ARGO_LIVE_API_BASE:-http://kubectl-proxy.devpod-observer.svc.cluster.local:8001}
+    LIVE_API_BASE=${ARGO_LIVE_API_BASE:-http://traefik-ardenone-cluster:8001}
+    LIVE_NAMESPACE=${ARGO_LIVE_NAMESPACE:-ci}
     LIVE_DIR=${ARGO_LIVE_CRONWORKFLOW_DIR:-}
     for workflow_name in pdftract-nightly-supply-chain pdftract-nightly-fuzz; do
         live_file="$WORK_DIR/$workflow_name.live.json"
@@ -157,9 +158,9 @@ if [ "$LIVE_CHECK" -eq 1 ]; then
             fi
             cp "$LIVE_DIR/$workflow_name.json" "$live_file"
         else
-            live_url="$LIVE_API_BASE/apis/argoproj.io/v1alpha1/namespaces/argo-workflows/cronworkflows/$workflow_name"
+            live_url="$LIVE_API_BASE/apis/argoproj.io/v1alpha1/namespaces/$LIVE_NAMESPACE/cronworkflows/$workflow_name"
             if ! wget -q -O "$live_file" "$live_url"; then
-                echo "ERROR: cannot read live CronWorkflow $workflow_name from iad-ci/argo-workflows" >&2
+                echo "ERROR: cannot read live CronWorkflow $workflow_name from ardenone-cluster/$LIVE_NAMESPACE" >&2
                 exit 1
             fi
         fi
@@ -179,5 +180,5 @@ if [ "$LIVE_CHECK" -eq 1 ]; then
         fi
     done
     [ "$failed" -eq 0 ] || exit 1
-    echo "Live iad-ci CronWorkflow specs match declarative-config"
+    echo "Live ardenone-cluster/$LIVE_NAMESPACE CronWorkflow specs match declarative-config"
 fi

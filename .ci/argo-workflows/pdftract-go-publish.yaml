@@ -24,20 +24,20 @@
 #
 # Bead: pdftract-dvc2l
 # Plan section: SDK Architecture / Per-SDK Release Channels, line 3571
-# ADR-009: Argo Workflows on iad-ci only
+# ADR-009: Argo Workflows on the ardenone-cluster ci lane
 #
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-go-publish
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-go-publish
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: publish-go-sdk
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion

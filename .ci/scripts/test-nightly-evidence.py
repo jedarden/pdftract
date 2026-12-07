@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="nightly-evidence-test.", dir=".ci") as 
     sa = root / "sa"
     sa.mkdir()
     (sa / "token").write_text("fixture-token")
-    (sa / "namespace").write_text("argo-workflows")
+    (sa / "namespace").write_text("ci")
     (sa / "ca.crt").write_text("fixture-ca")
     coverage = root / "workspace/pdftract/fuzz/coverage/lexer/coverage.profdata"
     coverage.parent.mkdir(parents=True)

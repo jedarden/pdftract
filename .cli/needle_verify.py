@@ -3,7 +3,7 @@
 NEEDLE per-bead verify wrapper - Python helper
 
 This module provides a Pythonic interface to the needle-verify-wrapper.sh script,
-making it easier to integrate with NEEDLE worker code and providing better error handling.
+which submits through the ardenone-cluster ci lane and provides better error handling.
 
 Usage:
     from needle_verify import NeedleVerifier
@@ -84,7 +84,8 @@ class NeedleVerifier:
         bead_id: Bead ID (e.g., "bf-4st8y")
         worker_name: Worker name (e.g., "claude-code-glm-4.7")
         repo_path: Path to the git repository
-        kubeconfig: Path to kubectl config (default: ~/.kube/iad-ci.kubeconfig)
+        kubeconfig: Optional legacy kubeconfig path; the default uses the lane's
+            read-only Kubernetes proxy
     """
 
     def __init__(
@@ -97,7 +98,10 @@ class NeedleVerifier:
         self.bead_id = bead_id
         self.worker_name = worker_name
         self.repo_path = Path(repo_path).resolve()
-        self.kubeconfig = kubeconfig or os.path.expanduser("~/.kube/iad-ci.kubeconfig")
+        self.kubeconfig = kubeconfig
+        self.kube_server = os.environ.get(
+            "CI_RUN_KUBE_SERVER", "http://traefik-ardenone-cluster:8001"
+        )
 
         # Branch naming: wip/<worker>/<bead>
         self.branch_name = f"wip/{worker_name}/{bead_id}"
@@ -112,7 +116,7 @@ class NeedleVerifier:
         if not self.repo_path.exists():
             raise VerificationError(f"Repository path does not exist: {self.repo_path}")
 
-        if not Path(self.kubeconfig).exists():
+        if self.kubeconfig and not Path(self.kubeconfig).exists():
             raise VerificationError(f"kubeconfig not found: {self.kubeconfig}")
 
     def run(
@@ -138,7 +142,9 @@ class NeedleVerifier:
             VerificationError: For other verification errors
         """
         env = os.environ.copy()
-        env["KUBECONFIG"] = str(self.kubeconfig)
+        env["CI_RUN_KUBE_SERVER"] = self.kube_server
+        if self.kubeconfig:
+            env["KUBECONFIG"] = str(self.kubeconfig)
 
         if dry_run:
             env["DRY_RUN"] = "true"

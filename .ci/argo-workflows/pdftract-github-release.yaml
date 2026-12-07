@@ -24,14 +24,14 @@ apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
   name: pdftract-github-release
-  namespace: argo-workflows
+  namespace: ci
   labels:
     app.kubernetes.io/name: pdftract-github-release
     app.kubernetes.io/component: ci
     app.kubernetes.io/part-of: pdftract
 spec:
   entrypoint: release-pipeline
-  serviceAccountName: argo-workflow
+  serviceAccountName: argo-ci
 
   podGC:
     strategy: OnPodCompletion
@@ -584,21 +584,21 @@ spec:
 
             echo "Searching for build-binaries workflow..."
 
-            BUILD_WORKFLOW=$(kubectl get workflow -n argo-workflows \
+            BUILD_WORKFLOW=$(kubectl get workflow -n ci \
               -l "parent-workflow=${PARENT_WORKFLOW}" \
               -o jsonpath='{.items[?(@.spec.workflowTemplateRef.name=="pdftract-build-binaries")].metadata.name}' 2>/dev/null | head -1)
 
             if [ -z "${BUILD_WORKFLOW}" ]; then
               echo "WARNING: Could not find build-binaries workflow with parent-workflow label"
               echo "Trying alternative search..."
-              BUILD_WORKFLOW=$(kubectl get workflow -n argo-workflows \
+              BUILD_WORKFLOW=$(kubectl get workflow -n ci \
                 -l "parent-workflow=${PARENT_WORKFLOW}" \
                 -o jsonpath='{.items[*].metadata.name}' 2>/dev/null | grep pdftract-build-binaries | head -1 || echo "")
 
               if [ -z "${BUILD_WORKFLOW}" ]; then
                 echo "WARNING: Still could not find build-binaries workflow"
                 echo "Listing all workflows with parent-workflow label:"
-                kubectl get workflow -n argo-workflows -l "parent-workflow=${PARENT_WORKFLOW}" 2>/dev/null || echo "Could not list workflows"
+                kubectl get workflow -n ci -l "parent-workflow=${PARENT_WORKFLOW}" 2>/dev/null || echo "Could not list workflows"
                 echo "Creating placeholder to indicate missing provenance"
                 echo '{"error": "build-binaries workflow not found"}' > /provenance/multiple.intoto.jsonl
                 exit 0
@@ -608,7 +608,7 @@ spec:
             echo "Found build-binaries workflow: ${BUILD_WORKFLOW}"
 
             # Check if the workflow completed successfully
-            WORKFLOW_STATUS=$(kubectl get workflow "${BUILD_WORKFLOW}" -n argo-workflows \
+            WORKFLOW_STATUS=$(kubectl get workflow "${BUILD_WORKFLOW}" -n ci \
               -o jsonpath='{.status.phase}' 2>/dev/null || echo "Unknown")
 
             echo "Workflow status: ${WORKFLOW_STATUS}"
@@ -624,7 +624,7 @@ spec:
             # Retrieve the provenance artifact using argo artifact get
             echo "Retrieving provenance artifact..."
 
-            if argo artifact get "${BUILD_WORKFLOW}" -n argo-workflows --name provenance -o /provenance/ 2>/dev/null; then
+            if argo artifact get "${BUILD_WORKFLOW}" -n ci --name provenance -o /provenance/ 2>/dev/null; then
               echo "Provenance artifact retrieved successfully"
               ls -lh /provenance/
             else
@@ -806,7 +806,7 @@ spec:
 
             echo "=== Signing SHA256SUMS with cosign (keyless OIDC) ==="
 
-            # Sign with cosign (keyless, OIDC from iad-ci)
+            # Sign with cosign (keyless, OIDC from the ardenone-cluster ci lane)
             # The OIDC token is mounted from the projected service account token volume
             cosign sign-blob \
               --yes \
@@ -834,9 +834,9 @@ spec:
             value: "1"
           # OIDC configuration for keyless signing
           - name: COSIGN_OIDC_ISSUER
-            value: "https://iad-ci-oidc.ardenone.com"
+            value: "https://ardenone-cluster-oidc.ardenone.com"
           - name: COSIGN_CERTIFICATE_IDENTITY
-            value: "https://iad-ci-oidc.ardenone.com.*"
+            value: "https://ardenone-cluster-oidc.ardenone.com.*"
           - name: COSIGN_OIDC_TOKEN
             value: /var/run/secrets/tokens/oidc-token
         volumeMounts:
@@ -1037,8 +1037,8 @@ spec:
 
             # Verify the checksum signature
             cosign verify-blob \
-              --certificate-identity-regexp 'https://iad-ci-oidc.ardenone.com.*' \
-              --certificate-oidc-issuer 'https://iad-ci-oidc.ardenone.com' \
+              --certificate-identity-regexp 'https://ardenone-cluster-oidc.ardenone.com.*' \
+              --certificate-oidc-issuer 'https://ardenone-cluster-oidc.ardenone.com' \
               --signature SHA256SUMS.sig \
               --certificate SHA256SUMS.pem \
               SHA256SUMS
@@ -1052,20 +1052,20 @@ spec:
             ```bash
             # Verify the main image
             cosign verify \
-              --certificate-identity-regexp 'https://iad-ci-oidc.ardenone.com.*' \
-              --certificate-oidc-issuer 'https://iad-ci-oidc.ardenone.com' \
+              --certificate-identity-regexp 'https://ardenone-cluster-oidc.ardenone.com.*' \
+              --certificate-oidc-issuer 'https://ardenone-cluster-oidc.ardenone.com' \
               ghcr.io/jedarden/pdftract:{{workflow.parameters.tag}}
 
             # Verify the OCR variant
             cosign verify \
-              --certificate-identity-regexp 'https://iad-ci-oidc.ardenone.com.*' \
-              --certificate-oidc-issuer 'https://iad-ci-oidc.ardenone.com' \
+              --certificate-identity-regexp 'https://ardenone-cluster-oidc.ardenone.com.*' \
+              --certificate-oidc-issuer 'https://ardenone-cluster-oidc.ardenone.com' \
               ghcr.io/jedarden/pdftract:ocr-{{workflow.parameters.tag}}
 
             # Verify the full variant
             cosign verify \
-              --certificate-identity-regexp 'https://iad-ci-oidc.ardenone.com.*' \
-              --certificate-oidc-issuer 'https://iad-ci-oidc.ardenone.com' \
+              --certificate-identity-regexp 'https://ardenone-cluster-oidc.ardenone.com.*' \
+              --certificate-oidc-issuer 'https://ardenone-cluster-oidc.ardenone.com' \
               ghcr.io/jedarden/pdftract:full-{{workflow.parameters.tag}}
             ```
 
@@ -1096,7 +1096,7 @@ spec:
 
             # The attestation contains the full build provenance including:
             # - Source commit hash
-            # - Builder identity (iad-ci Argo Workflows)
+            # - Builder identity (ardenone-cluster ci Argo Workflows)
             # - Build parameters and materials
             # - Invocation metadata
             ```
@@ -1132,7 +1132,7 @@ spec:
             # - Supplier and originator metadata
             ```
 
-            The signatures and provenance are generated using Sigstore's keyless signing with OIDC from the iad-ci cluster (issuer: `https://iad-ci-oidc.ardenone.com`).
+            The signatures and provenance are generated using Sigstore's keyless signing with OIDC from the ardenone-cluster ci lane (issuer: `https://ardenone-cluster-oidc.ardenone.com`).
             EOF
 
             echo "=== Release Notes ==="

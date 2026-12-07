@@ -35,7 +35,7 @@ def main():
         if (document.get("apiVersion") != "argoproj.io/v1alpha1"
                 or document.get("kind") != "CronWorkflow"
                 or document.get("metadata", {}).get("name") != name
-                or document.get("metadata", {}).get("namespace") != "argo-workflows"):
+                or document.get("metadata", {}).get("namespace") != "ci"):
             print(f"ERROR: {label} CronWorkflow identity differs: {name}", file=sys.stderr)
             return 1
         spec = document.get("spec", {})
