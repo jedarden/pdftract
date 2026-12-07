@@ -1,5 +1,16 @@
 # Manual Release Runbook (PB-13)
 
+> **2026-12-07: iad-ci is retired** (unschedulable since 2026-11-30, hard stop
+> 2026-12-08 17:00 CT). There is currently **no automated pdftract release runner**:
+> the release cascade is NEEDS-PORT on the ardenone-cluster `ci` lane, tracked by
+> declarat-33d4f455 (`declarative-config/docs/spot-exit/ci-move-list.md` row 26), so
+> this manual procedure is the release path until it is ported. The
+> `rs-manager/iad-ci/*` OpenBao paths below are the old, breach-exposed paths; do not
+> use them. Fresh credentials are to be issued under
+> `secret/ardenone-cluster/ci/pdftract/<registry>` (move-list secrets legend) by the
+> operator; ask before a release rather than reading the old paths.
+
+
 > **Purpose:** This runbook is the fallback procedure for reproducing the milestone release locally when the Argo Workflows runner in `iad-ci` is degraded or unavailable for a prolonged window. Per PB-13 (plan line 567), this is the R13 mitigation strategy.
 >
 > **Current status (2026-09-17):** This is a future-release runbook. No

@@ -237,14 +237,14 @@ never advanced to the next bead. The worker made it worse by spawning four overl
 
 No `ready`, `batch`, `velocity`, `rotate`, `critical-path`, or `bead_annotations` equivalents exist in this build — any doc or habit citing them is stale.
 
-## CI — Argo Workflows on iad-ci only. GitHub Actions are disabled.
+## CI — Argo Workflows on ardenone-cluster (`ci` lane) only. GitHub Actions are disabled.
 
 **GitHub Actions are disabled across all repos in this environment. Never re-enable them, never add new workflows, never propose them.**
 
 At the start of every work iteration, delete any `.github/workflows/` files and commit the deletion before doing anything else:
 ```bash
 rm -f .github/workflows/*.yml .github/workflows/*.yaml
-git commit .github/workflows -m "ci: remove GitHub Actions (Argo Workflows on iad-ci only)"
+git commit .github/workflows -m "ci: remove GitHub Actions (Argo Workflows only)"
 ```
 
 The former `.github/workflows/schema-gen.yml` workflow was removed in
@@ -254,28 +254,29 @@ WorkflowTemplate: `.ci/argo-workflows/pdftract-ci.yaml` runs the `schema-gen`
 and `schema-validation` quality gates. See `docs/adr/0004-schema-validation-in-argo-ci.md`
 for the durable decision and gate details.
 
-All CI runs on Argo Workflows in the `iad-ci` cluster:
+CI runs on **Argo Workflows on ardenone-cluster, namespace `ci`**. iad-ci, where
+pdftract's pipeline used to run, is retired (unschedulable since 2026-11-30, hard
+stop 2026-12-08 17:00 CT); nothing may depend on it, including
+`~/.kube/iad-ci.kubeconfig`, `traefik-iad-ci:8001` and `argo-ci.ardenone.com`.
 
-- **WorkflowTemplate:** `pdftract-ci` — lives in `jedarden/declarative-config → k8s/iad-ci/argo-workflows/pdftract-ci.yaml`
-- **Nightly supply-chain scan:** `pdftract-nightly-supply-chain.yaml` (same path)
-- **Nightly fuzz:** `pdftract-nightly-fuzz.yaml` (same path)
-- **In-tree Argo YAML:** `.ci/argo-workflows/` — these are the source files, synced to declarative-config
+- **Lane:** shared `argo-ci-templates` library vendored in
+  `jedarden/declarative-config → k8s/ardenone-cluster/ci/`; triggers come from the
+  one ci-generic Sensor (`k8s/ardenone-cluster/argo-events/ci-generic-sensor.yml`)
+  via Forgejo push webhooks to `https://webhooks-ardenone-cluster.ardenone.com/ci-push`.
+  How a repo is ported: `declarative-config/docs/spot-exit/ci-skeleton.md`.
+- **Status:** pdftract is **NEEDS-PORT on ardenone-cluster, tracked by
+  declarat-33d4f455** — release cascade (`declarative-config/docs/spot-exit/ci-move-list.md`
+  row 26, "port last, or on the next release tag"), nightly fuzz/supply-chain
+  (row 40), pdftract-php (row 31), pdftract-swift (row 32). Until ported, **no CI
+  runs on push**: run the local gates yourself, and follow
+  `docs/operations/manual-release.md` for releases.
+- **In-tree Argo YAML:** `.ci/argo-workflows/` — the source files for the old iad-ci
+  templates. They still name iad-ci (OIDC issuer, UI URLs, paths); retargeting them is
+  tracked separately, so do not sync them anywhere as-is.
+- **Read-only status:** `kubectl --server=http://traefik-ardenone-cluster:8001 -n ci get workflows`.
+  Agents have no write path to submit a Workflow by hand.
 
 ArgoCD on ardenone-manager syncs declarative-config automatically on push. Never `kubectl apply` directly against any cluster.
-
-To trigger a CI run manually:
-```bash
-kubectl --kubeconfig=/home/coding/.kube/iad-ci.kubeconfig create -f - <<EOF
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: pdftract-ci-manual-
-  namespace: argo-workflows
-spec:
-  workflowTemplateRef:
-    name: pdftract-ci
-EOF
-```
 
 ## When you finish a bead
 

@@ -244,7 +244,7 @@ The release binary must be <= 4 MB when stripped. `cargo bloat` helps identify f
 
 ## CI on Forks — The Argo-CI Caveat
 
-> **IMPORTANT:** Because CI runs on the private `iad-ci` cluster, external contributors cannot trigger CI from their fork.
+> **IMPORTANT:** Because CI runs on a private Argo Workflows cluster (the `ci` lane on ardenone-cluster), external contributors cannot trigger CI from their fork.
 
 ### How It Works
 
@@ -259,7 +259,7 @@ The release binary must be <= 4 MB when stripped. `cargo bloat` helps identify f
 
 ### Why This Model?
 
-The `iad-ci` cluster is a private Rackspace Spot cluster accessed via kubectl-proxy over Tailscale. External forks do not have credentials to access this cluster, so they cannot self-serve CI runs. This is unusual, but it allows us to run CI on infrastructure we control without exposing cluster credentials publicly.
+The CI cluster (ardenone-cluster's `ci` lane) is private and reachable only over Tailscale. External forks do not have credentials to access this cluster, so they cannot self-serve CI runs. This is unusual, but it allows us to run CI on infrastructure we control without exposing cluster credentials publicly.
 
 ### Local Validation is Critical
 

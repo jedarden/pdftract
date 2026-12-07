@@ -1,5 +1,15 @@
 # Nightly run evidence
 
+> **2026-12-07: iad-ci is retired** (hard stop 2026-12-08 17:00 CT). The `k8s/iad-ci/`
+> deployed copies, the `argo-workflows-ns-iad-ci` Application and the
+> `traefik-iad-ci:8001` live check described here no longer have a target. pdftract's
+> workflows are NEEDS-PORT on the ardenone-cluster `ci` lane (read-only:
+> `kubectl --server=http://traefik-ardenone-cluster:8001 -n ci get workflows`), tracked
+> by declarat-33d4f455 (`declarative-config/docs/spot-exit/ci-move-list.md` rows 26, 40).
+> The procedure below is kept as the record of the iad-ci setup; retargeting the drift
+> check is a separate tracked change.
+
+
 The `iad-ci` cluster's `argo-workflows-ns-iad-ci` ArgoCD Application deploys
 `pdftract-nightly-fuzz` and `pdftract-nightly-supply-chain`. Each CronWorkflow
 runs an `onExit` handler before pod GC. It writes one archive to the private

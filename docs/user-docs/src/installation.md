@@ -68,7 +68,7 @@ references before planned commands are documented as usable.
 
 > **Linux is fully CI-tested; macOS and Windows are build-tested and manually smoke-tested per release.**
 
-Per project architecture decision ADR-009, the CI pipeline runs on Linux-only infrastructure (`iad-ci`). macOS and Windows binaries are **built** via cross-compilation but are never **executed** in automated CI. This is acknowledged as Known Unknown KU-12 with the following mitigation:
+Per project architecture decision ADR-009, the CI pipeline runs on Linux-only infrastructure (private Argo Workflows). macOS and Windows binaries are **built** via cross-compilation but are never **executed** in automated CI. This is acknowledged as Known Unknown KU-12 with the following mitigation:
 
 - A manual smoke-test runbook is executed by the release lead before each milestone against at least one physical macOS machine and one Windows VM
 - User bug reports for platform-specific issues are acknowledged within 48 hours and addressed in the next patch release
