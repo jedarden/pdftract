@@ -189,3 +189,114 @@ builder image. Consistent with this, the run's output contains **no**
   completion; the quoted lines in this note are the durable copy).
 - Sensor discard evidence: `kubectl -n argo-events logs deploy/ci-generic-sensor`
   (the `body.template does not exist` discard at 16:58:18Z, quoted above).
+
+---
+
+# Attempt 2 — 2026-12-13 ~17:30–18:10 UTC — PROOF LANDED (worker `claude-code-glm-5.3-flash-sg-zai-3`, claim_epoch 3)
+
+Fault 2 was fixed at its actual location this dispatch, and both runs executed with the
+sccache gate armed. The cache-hit proof the bead demands is below.
+
+## Fix for fault 2 — upstream argo-ci-templates, vendored through declarative-config
+
+- **Upstream:** `jedarden/argo-ci-templates` commit `c25d796ba548` (bead `argoci-e09288ff`)
+  — `templates/rust-verify.yaml` installs a pinned **sccache v0.9.1** release binary
+  (arch-mapped musl build, GitHub release download, fallback `cargo install sccache
+  --locked`, and if both fail it falls through to the old cold-build branch — the verify
+  run can never fail because of the installer). Inserted immediately before the existing
+  `command -v sccache && SCCACHE_BUCKET && SCCACHE_ENDPOINT` gate; no gate semantics changed.
+- **Vendor:** `jedarden/declarative-config` commit `dd2cb1b782a8` on `origin/main`
+  (temp-index FF delivery; shared checkout holds other workers' unpushed commits).
+  `argo-ci-templates.SOURCE` pin moves `669ab737` → `c25d796`; the sync also flows in
+  upstream `4f85a5c` (clone moves to an init container so verify containers hold no Git
+  credential). ArgoCD app `ci-ns-ardenone-cluster` synced it; the live WorkflowTemplate
+  contained `sccache_version=v0.9.1` before either run was submitted.
+
+## Run 1 — cold, populates the cache
+
+- Submission: `/ci-run` POST, `Content-Type: application/json`, body
+  `{"template":"rust-verify","run-id":"cr-pdftract-1e8a6af2-scc1","revision":"1e8a6af2b537b1e762cceef9abe42a51a413b8e7","test-args":"-p pdftract-core --lib","memory-request":"5Gi","memory-limit":"6Gi"}` → HTTP 200 `success`.
+- Workflow `ci-run-cr-pdftract-1e8a6af2-scc1` (ns `ci`, ardenone-cluster):
+  **phase=Failed**, `started=2026-12-13T17:41:04Z`, `finished=2026-12-13T17:53:22Z`
+  (wall **12m18s**). Pod `ci-run-cr-pdftract-1e8a6af2-scc1-verify-1936394335`.
+  The Failed phase is pdftract's own pre-existing tree state at HEAD `1e8a6af2`
+  (`FAILED: cargo test` — 111 pre-existing lib-test failures; `Result: fail`,
+  `Failed step: cargo test`), identical in both runs — not an infra fault.
+- Exact lines quoted from the pod log (captured live via `kubectl logs -f` before podGC):
+  ```
+  sccache v0.9.1 installed from pinned release (x86_64-unknown-linux-musl)
+  sccache enabled
+  ```
+  and the `sccache --show-stats` block:
+  ```
+  Compile requests                   1200
+  Compile requests executed           838
+  Cache hits                            2
+  Cache hits (Rust)                     2
+  Cache misses                        830
+  Cache hits rate                    0.24 %
+  Cache timeouts                        0
+  Cache read errors                     0
+  Cache write errors                    0
+  Cache errors                          0
+  Compilations                        830
+  Average cache write               0.749 s
+  Cache location                  s3, name: sccache, prefix: /
+  Version (client)                0.9.1
+  ```
+  Cold as expected (the 2 hits are pre-existing entries); 830 compilations written to the
+  Garage S3 backend with **zero** write errors.
+
+## Run 2 — same revision back-to-back, consumes the cache
+
+- Same body with `run-id: cr-pdftract-1e8a6af2-scc2`, submitted only after run 1 reached a
+  final phase (17:53:24Z) → HTTP 200 `success`.
+- Workflow `ci-run-cr-pdftract-1e8a6af2-scc2`: **phase=Failed** (same pre-existing
+  `cargo test` step), `started=2026-12-13T17:54:10Z`, `finished=2026-12-13T18:03:40Z`
+  (wall **9m30s**). Pod `ci-run-cr-pdftract-1e8a6af2-scc2-verify-3079831250`.
+- Exact lines quoted from the pod log:
+  ```
+  sccache v0.9.1 installed from pinned release (x86_64-unknown-linux-musl)
+  sccache enabled
+  ```
+  ```
+  Compile requests                    1200
+  Compile requests executed            838
+  Cache hits                           832
+  Cache hits (C/C++)                   104
+  Cache hits (Rust)                    728
+  Cache misses                           0
+  Cache hits rate                   100.00 %
+  Cache hits rate (C/C++)           100.00 %
+  Cache hits rate (Rust)            100.00 %
+  Cache read errors                      0
+  Cache write errors                     0
+  Cache errors                           0
+  Compilations                           0
+  Average cache read hit             0.873 s
+  Cache location                  s3, name: sccache, prefix: /
+  Version (client)                0.9.1
+  ```
+  **Hit rate 100.00 % (832/838 executed), zero misses, zero read errors.**
+
+## Wall-time delta and error posture
+
+- Run 1: 12m18s (17:41:04Z → 17:53:22Z). Run 2: 9m30s (17:54:10Z → 18:03:40Z).
+  **Run 2 was 2m48s (≈ 23 %) faster**; both runs still execute the full test suite at the
+  same revision, so the delta isolates the compile-side cache effect (Compilations 830 → 0).
+- **No auth/connectivity errors to Garage in either run's logs**: run 1 `Cache write
+  errors 0`, run 2 `Cache read errors 0`, both `Cache errors 0`, both print
+  `Cache location s3, name: sccache` with client v0.9.1 (proving the server handshake
+  completed; a bucket/auth failure would surface as cache errors / a cold second run).
+- Both runs' `Result: fail` is pdftract's pre-existing fmt drift + 111 lib-test failures
+  at `1e8a6af2` — identical in run 1 and run 2, orthogonal to this bead.
+
+## Acceptance criteria scorecard
+
+- PASS — two completed rust-verify runs, names + phases quoted (both Failed on pdftract's
+  own pre-existing `cargo test` step; phases reached final state).
+- PASS — run-2 hit rate 100.00 % > 0 %, exact stats lines quoted above.
+- PASS — wall-time delta documented (12m18s → 9m30s, −2m48s).
+- PASS — no Garage auth/connectivity errors (zero cache read/write/errors in both runs).
+- Infra outcome: faults 1 AND 2 both fixed and deployed; the generic lane's rust-verify
+  now uses sccache whenever the `sccache-s3` Secret is wired, for every repo on the lane.
